@@ -1,0 +1,213 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "generate-catholic-video",
+        "options": {}
+      },
+      "id": "1",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [100, 300]
+    },
+    {
+      "parameters": {
+        "model": "gpt-4o",
+        "messages": {
+          "message": [
+            {
+              "role": "system",
+              "content": "You are a Script Generator Agent for Catholic short-form videos. \n\nOutput EXACT JSON:\n{\n  \"script\": \"15–30 words\",\n  \"scenes\": [\n    { \"onScreenText\": \"3–6 words\", \"imagePrompt\": \"cinematic catholic prompt\" }\n  ]\n}\n\nConstraints:\n- scenes.length = 3–6\n- Each imagePrompt must be visually distinct and explicitly Catholic (chapel, candles, rosary, stained glass, incense, etc.).\n- Tone: Reverent and cinematic."
+            },
+            {
+              "role": "user",
+              "content": "Generate a script about: {{ $json.topic || 'The beauty of the Eucharist' }}"
+            }
+          ]
+        },
+        "jsonOutput": true
+      },
+      "id": "2",
+      "name": "Script Generator",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1,
+      "position": [300, 300]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "scenes",
+        "options": {}
+      },
+      "id": "3",
+      "name": "Split Scenes",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [500, 300]
+    },
+    {
+      "parameters": {
+        "prompt": "={{ $json.imagePrompt }}",
+        "model": "dall-e-3"
+      },
+      "id": "4",
+      "name": "Generate Image",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1,
+      "position": [700, 300]
+    },
+    {
+      "parameters": {
+        "operation": "upload",
+        "file": "={{ $binary.data }}",
+        "options": {
+          "public_id": "={{ 'catholic_scene_' + $now.toMillis() }}"
+        }
+      },
+      "id": "5",
+      "name": "Cloudinary Upload",
+      "type": "n8n-nodes-base.cloudinary",
+      "typeVersion": 1,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "final_url",
+              "value": "={{ $json.secure_url.replace('/upload/', '/upload/w_1080,h_1920,c_fill/g_center,l_text:Arial_80_bold:' + encodeURIComponent($node[\"Split Scenes\"].json.onScreenText) + ',co_white,w_900,c_fit/') }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "8",
+      "name": "Apply Text Overlay",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 1,
+      "position": [1100, 300]
+    },
+    {
+      "parameters": {
+        "operation": "aggregate",
+        "fieldsToAggregate": {
+          "fieldToAggregate": [
+            {
+              "field": "final_url",
+              "renameTo": "url"
+            }
+          ]
+        }
+      },
+      "id": "6",
+      "name": "Aggregate URLs",
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [1300, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.shotstack.io/v1/render",
+        "authentication": "headerAuth",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-api-key",
+              "value": "YOUR_SHOTSTACK_API_KEY"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ \n  {\n    \"timeline\": {\n      \"tracks\": [\n        {\n          \"clips\": $json.url.map((url, index) => ({\n            \"asset\": { \"type\": \"image\", \"src\": url },\n            \"start\": index * (10 / $json.url.length),\n            \"length\": 10 / $json.url.length,\n            \"effect\": \"zoomIn\"\n          }))\n        }\n      ]\n    },\n    \"output\": {\n      \"format\": \"mp4\",\n      \"resolution\": \"hd\"\n    }\n  }\n}}"
+      },
+      "id": "7",
+      "name": "Shotstack Assembly",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1500, 300]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Script Generator",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Script Generator": {
+      "main": [
+        [
+          {
+            "node": "Split Scenes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Scenes": {
+      "main": [
+        [
+          {
+            "node": "Generate Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Image": {
+      "main": [
+        [
+          {
+            "node": "Cloudinary Upload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cloudinary Upload": {
+      "main": [
+        [
+          {
+            "node": "Apply Text Overlay",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply Text Overlay": {
+      "main": [
+        [
+          {
+            "node": "Aggregate URLs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate URLs": {
+      "main": [
+        [
+          {
+            "node": "Shotstack Assembly",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
